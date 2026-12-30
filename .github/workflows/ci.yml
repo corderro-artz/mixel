@@ -1,0 +1,49 @@
+name: CI
+
+# Tests a change and publishes the web app before it can reach main, where
+# deploy.yml puts it online. The rule on main requires the last job, ci.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test mixel.slnx -c Release
+
+      - name: Publish Blazor WASM
+        run: dotnet publish src/Mixel.Web/Mixel.Web.csproj -c Release -o release
+
+  # The one check that main requires. A new job is added to its needs. A job
+  # that fails, is cancelled or is skipped makes it fail.
+  ci:
+    if: ${{ always() }}
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every check passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ]; done
